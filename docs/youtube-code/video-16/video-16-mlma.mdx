@@ -1,229 +1,57 @@
 ---
-id: video-16-mlma
-title: Video-16 MLMA
-sidebar_label: Video-16 MLMA
+id: video-16-kalshi-decision-models
+title: "Kalshi Decision Models"
+sidebar_label: "Video 16: Kalshi Decision Models"
 sidebar_position: 17
-slug: /youtube-code/video-16-mlma
-draft: true
+slug: /youtube-code/video-16-kalshi-decision-models
+description: Compare decision model probabilities with Kalshi ask prices in Nightshark using configurable probability, price, and confidence ranges in PAPER or LIVE mode.
+keywords: [Kalshi decision models, Kalshi market prices, model probabilities, Luna Decisions, Jev, Nightshark AI Mode, Kalshi 15-minute crypto, Kalshi paper trading]
 ---
 
-<!--
-  TEMPLATE FOR YOUTUBE VIDEO DOCUMENTATION
-  
-  To use this template:
-  1. Copy this file and rename it (e.g., video-1.mdx, scalping-strategy.mdx)
-  2. Replace all placeholder text with your actual content
-  3. Update the sidebar_position if needed
-  4. Replace VIDEO_ID_HERE with your YouTube video ID
-  5. Add your video thumbnail image to /static/img/ and update the path
-  6. Paste your indicator and Nightshark code in the respective code blocks
--->
+import CodeBlock from '@theme/CodeBlock';
+import CredentialCopyList from '@site/src/components/CredentialCopyList';
+import DownloadNightsharkButton from '@site/src/components/DownloadNightsharkButton';
+import decisionModelCode from './Decision-ai-code.ahk?raw';
 
-# Video-16 MLMA
+# Kalshi Decision Models
 
-This walkthrough shows how to automate trades by pairing TradingView’s Machine Learning Moving Average script with NightShark and Tradovate. Copy the Pine Script into TradingView, attach it to a clean chart, and inspect replay signals. Load the NightShark script, map buy, sell, and neutral zones, then mirror orders to Tradovate while considering risk controls and expanded monitoring for ongoing insights.
+Use Nightshark's AI Mode to compare a decision model's probabilities with the prices Kalshi is asking for the same outcomes in its 15-minute crypto markets. The script checks for that gap at scheduled points before the market closes and logs the model's estimates alongside the UP and DOWN asks.
 
-{/* ## YouTube Video
+![Kalshi market pricing versus AI decision models](./thumbnail-image.png)
 
-<div style={{textAlign: 'center', margin: '2rem 0'}}>
-  <iframe
-    width="100%"
-    height="617"
-    src="https://www.youtube.com/embed/yKKjG_o63u4"
-    title="YouTube video player"
-    frameBorder="0"
-    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-    allowFullScreen
-    style={{maxWidth: '1097px', width: '100%', aspectRatio: '16/9', border: 'none'}}>
-  </iframe>
-</div>
-*/}
+:::tip Nightshark AI Mode Required
+Use the latest Nightshark build. In **AI Mode**, select a decision model such as **Luna Decisions** or **Jev**. The script checks for the `decision` model type at startup and requires a response with UP and DOWN probabilities and a confidence score.
 
+<DownloadNightsharkButton />
+:::
 
-## Screen Map
+## How the bot works
 
-![Screen map showing TradingView, NightShark, and Tradovate](./2025-11-17-00-28-44.png)
+At each checkpoint, the script requests a new forecast for the current market and then checks Kalshi's asks. It first checks the forecast's confidence against `Model_Confidence_Range`. It then checks whether each side's forecast probability is within `Model_Range` and the Kalshi ask for that same side is within `Kalshi_Range`. The script proceeds when exactly one side qualifies.
 
-## Indicator Code
+## Compatible models
 
-```python
-//@version=6
-indicator("Machine Learning Moving Average [LuxAlgo]", "LuxAlgo - Machine Learning Moving Average", overlay=true)
-//---------------------------------------------------------------------------------------------------------------------
-// Settings
-//---------------------------------------------------------------------------------------------------------------------
-window   = input.int(100, minval=0)
-forecast = input.int(0)
-sigma    = input.float(0.01, step=0.1, minval=0)
+You can leave the **Instructions** field blank when using a decision model.
 
-mult = input.float(2, 'Multiplicative Factor', minval=0)
-src  = input.source(close, 'Source')
+![Nightshark model picker with Jev 1.14, Luna Decisions, Gemini Decision 1, and Jev 1.13 highlighted](./Decision-Compatible-Models.png)
 
-// Style
-upCss   = input.color(color.new(#5b9cf6, 50), 'Upper Extremity', group='Style')
-dnCss   = input.color(color.new(#e91e63, 50), 'Lower Extremity', group='Style')
+## Live-Trading Setup
 
-bullCss = input.color(#3179f5, 'Moving Average', inline='ma', group='Style')
-bearCss = input.color(#e91e63, '', inline='ma', group='Style')
+To use `mode := "LIVE"`, add your Kalshi credentials to Nightshark using the same reaction names as Video 14. Live mode rechecks the current ask before sending a fill-or-kill limit order for the full configured size.
 
-//---------------------------------------------------------------------------------------------------------------------
-// Functions
-//---------------------------------------------------------------------------------------------------------------------
-rbf(x1, x2, l) => math.exp(-math.pow(x1 - x2, 2) / (2.0 * math.pow(l, 2)))
+<CredentialCopyList
+  items={[
+    {label: 'API Key', value: 'apikey'},
+    {label: 'Private Key', value: 'privatekey'}
+  ]}
+/>
 
-kernel_matrix(X1, X2, l) =>
-    km = matrix.new<float>(array.size(X1), array.size(X2))
+:::warning Use paper mode first
+Live mode submits real orders. Check the model, ranges, checkpoints, and position sizing in paper mode before switching to live.
+:::
 
-    i = 0
-    for x1 in X1
-        j = 0
-        for x2 in X2
-            rbf_val = rbf(x1, x2, l)
-            matrix.set(km, i, j, rbf_val)
-            j += 1
-        i += 1
-    km
+## <span style={{color: '#FFD700'}}>Decision Model Code</span>
 
-//---------------------------------------------------------------------------------------------------------------------
-// Kernel Setup
-//---------------------------------------------------------------------------------------------------------------------
-var identity = matrix.new<int>(window, window, 0)
-var K_row = array.new_float(0)
-
-if barstate.isfirst
-    var xtrain = array.new_int(0)
-    var xtest  = array.new_int(0)
-
-    // Build identity matrix and training array
-    for i = 0 to window - 1
-        for j = 0 to window - 1
-            matrix.set(identity, i, j, i == j ? 1 : 0)
-        array.push(xtrain, i)
-    
-    // Build testing array
-    for i = 0 to window + forecast - 1
-        array.push(xtest, i)
-    
-    // Compute kernel matrices
-    s      = matrix.mult(identity, sigma * sigma)
-    Ktrain = matrix.sum(kernel_matrix(xtrain, xtrain, window), s)
-    K_inv  = matrix.pinv(Ktrain)
-    K_star = kernel_matrix(xtrain, xtest, window)
-    // Multiply the transpose of K_star by K_inv and get the (window+forecast-1)th row as an array
-    K_row_temp = matrix.row(matrix.mult(matrix.transpose(K_star), K_inv), window + forecast - 1)
-    // Copy the computed row to K_row
-    for i = 0 to array.size(K_row_temp) - 1
-        array.push(K_row, array.get(K_row_temp, i))
-
-//---------------------------------------------------------------------------------------------------------------------
-// Moving Average Calculation
-//---------------------------------------------------------------------------------------------------------------------
-var os = 0
-
-mean = ta.sma(src, window)
-
-// Get end point estimate
-var float out = na
-
-if bar_index > window
-    dotprod = 0.0
-    // Dot product between last K_row and training data
-    for i = 0 to window - 1
-        dotprod += array.get(K_row, i) * (src[window - 1 - i] - mean)
-    // Output
-    out := dotprod + mean
-
-mae   = ta.sma(math.abs(src - out), window) * mult
-upper = out + mae
-lower = out - mae
-
-os := close > upper and out > out[1] ? 1 : close < lower and out < out[1] ? 0 : os
-
-//---------------------------------------------------------------------------------------------------------------------
-// Plotting
-//---------------------------------------------------------------------------------------------------------------------
-plot_out = plot(out, 'End Point GPR', color = os == 1 ? bullCss : bearCss)
-plot_change = plot(os != os[1] ? out : na, 'Circle', color = os == 1 ? bullCss : bearCss, linewidth = 3, style = plot.style_circles)
-plot_upper  = plot(upper, 'Upper', color = na)
-plot_lower  = plot(lower, 'Lower', color = na)
-
-fill(plot_upper, plot_out, out + mae, out, upCss, color.new(chart.bg_color, 100))
-fill(plot_out, plot_lower, out, out - mae, color.new(chart.bg_color, 100), dnCss)
-
-//---------------------------------------------------------------------------------------------------------------------
-// Table Setup
-//---------------------------------------------------------------------------------------------------------------------
-// Create a table with 2 columns and 1 row in the top-right corner
-var table signalTable = table.new(position.top_right, 2, 1, border_width = 1, frame_color = color.black)
-
-// Determine the signal text
-signalText = close > upper and out > out[1] ? "BUY" : close < lower and out < out[1] ? "SELL" : "NONE"
-
-// Set background color: green for BUY, red for SELL, white for NONE
-bgColor    = close > upper and out > out[1] ? color.green : close < lower and out < out[1] ? color.red : color.white
-
-// Set text color: white for BUY/SELL, black for NONE
-textColor  = close > upper and out > out[1] ? color.white : close < lower and out < out[1] ? color.white : color.black
-
-// Update table cells on every bar
-table.cell(signalTable, 0, 0, "SIGNAL", text_color = color.white, text_size = size.large, bgcolor = color.gray)
-table.cell(signalTable, 1, 0, signalText, text_color = textColor, text_size = size.large, bgcolor = bgColor)
-```
-
-## Nightshark Code
-
-```javascript
-;Machine learning Moving Average Code
-
-
-StopScript() {
-    Send, {F2}
-}
-
-BUY_condition() {
-    global
-    return (area[1] ~= "BUY")
-}
-
-SELL_condition() {
-    global
-    return (area[1] ~= "SELL")
-}
-
-longPosition:= 0
-shortPosition := 0
-loop {
-    loop{
-    read_areas()
-    } until (BUY_condition() || SELL_condition() )
-
-    if(BUY_condition() && longPosition <> 1) {
-        if(shortPosition = 1) {
-            click(point.a)
-            shortPosition:= 0
-            click(point.c)
-        }
-        else {
-            click(point.a)
-            longPosition := 1
-            click(point.c)
-        }
-    }
-
-    else if(SELL_condition() && shortPosition <> 1 ) {
-        if(longPosition = 1) {
-            click(point.b)
-            longPosition := 0
-            click(point.c)
-        }
-        else {
-            click(point.b)
-            shortPosition := 1
-            click(point.c)
-        }
-    }
-}
-```
-
----
-
+<CodeBlock language="javascript">
+  {decisionModelCode}
+</CodeBlock>

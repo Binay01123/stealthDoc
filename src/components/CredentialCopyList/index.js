@@ -70,7 +70,7 @@ export default function CredentialCopyList({items}) {
     <div
       className={styles.credentialBlock}
       role="group"
-      aria-label="Polymarket credential filenames">
+      aria-label="Credential filenames">
       {items.map(({label, value}, index) => {
         const currentState =
           copyStatus.index === index ? copyStatus.state : 'idle';
