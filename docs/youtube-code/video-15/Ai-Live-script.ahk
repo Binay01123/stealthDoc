@@ -107,6 +107,7 @@ assetMarketRefreshTick := {}
 assetPriceCache := {}
 assetPriceRefreshTick := {}
 kalshiLastOrderResult := {}
+assetLastEntryBalanceRejection := {}
 kalshiShardFundingSessionStatus := {}
 kalshiShardPendingTransfers := {} ; retained across market changes until reconciled
 kalshiAggregateBalanceSnapshot := ""
@@ -382,6 +383,10 @@ loop {
             }
             if (KalshiResultValue(kalshiLastOrderResult, "fatal", false))
                 break
+            if (kalshiLastOrderResult.reason = "order rejected"
+                && JsonField(kalshiLastOrderResult.body, "code") = "insufficient_balance"
+                && StopOnConsecutiveEntryBalanceRejections(asset, snapshot))
+                return
             if (A_Index < 4) {
                 Log(asset " Entry retry " A_Index "/3 | " KalshiLastOrderApiSummary())
                 Sleep 1000
@@ -389,6 +394,7 @@ loop {
         }
 
         if (buyConfirmed) {
+            assetLastEntryBalanceRejection.Delete(asset)
             SetKalshiUntrackedPosition(asset, false)
             orderId := KalshiResultValue(kalshiLastOrderResult, "orderId", "")
             fillSummary := KalshiLastOrderFillSummary()
@@ -435,6 +441,33 @@ loop {
 }
 
 return
+
+StopOnConsecutiveEntryBalanceRejections(asset, snapshot) {
+    global assetLastEntryBalanceRejection
+    previous := assetLastEntryBalanceRejection[asset]
+    if (IsObject(previous) && previous.ticker = snapshot.marketTicker)
+        return false
+
+    timestamp := IsoUtcToAhk(snapshot.closeTime)
+    usingCurrentTime := (timestamp = "")
+    if (usingCurrentTime)
+        timestamp := CurrentUtcNowAhk()
+    if (timestamp = "")
+        return false
+    EnvSub, timestamp, 19700101000000, Seconds
+    if (timestamp = "")
+        return false
+
+    ; Use UTC quarters with the date included so skipped markets break the streak.
+    closeQuarter := Floor(timestamp / 900) + (usingCurrentTime ? 1 : 0)
+    assetLastEntryBalanceRejection[asset] := {ticker: snapshot.marketTicker, quarter: closeQuarter}
+    if (!IsObject(previous) || closeQuarter != previous.quarter + 1)
+        return false
+
+    Log("ERROR: " asset " LIVE entry rejected with insufficient_balance in two consecutive 15-minute sessions | " previous.ticker " -> " snapshot.marketTicker " | stopping script")
+    stopCode()
+    return true
+}
 
 ; ==================== Position, settlement and PnL helpers ====================
 PositionSessionEnded(asset, snapshot := "") {
@@ -2258,5 +2291,5 @@ IsoUtcToAhk(iso) {
         return ""
     if !RegExMatch(iso, "O)^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})", m)
         return ""
-    return m1 m2 m3 m4 m5 m6
+    return m[1] m[2] m[3] m[4] m[5] m[6]
 }

@@ -42,6 +42,7 @@ const sidebars = {
         'youtube-code/video-13/video-13-polymarket-crypto-bot',
         'youtube-code/video-14/video-14-kalshi-v5',
         'youtube-code/video-15/video-15-kalshi-ai-trading-bot',
+        'youtube-code/video-16/video-16-kalshi-decision-models',
       ],
       collapsible: true,
       collapsed: false,
