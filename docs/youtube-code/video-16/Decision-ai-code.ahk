@@ -297,6 +297,7 @@ loop {
             }
 
             Log(asset " Requesting selected model " modelDisplayName " | checkpoint " checkpointIndex "/" modelCheckpoints.Length() " | scheduled at " FmtMinutes(checkpointMinutes) " minutes remaining | actual " FmtMinutes(minsLeft) " minutes remaining")
+            ; NightShark AI supplies licensed CF Benchmarks history as model context for the current market.
             aiDecision := ns_ai_request_once(asset, sessionKey, snapshot.closeTime)
             if !IsObject(aiDecision) {
                 if (ns_ai_fatal_stop_requested())
@@ -325,6 +326,7 @@ loop {
             AdvanceModelCheckpoint(asset, sessionKey, snapshot)
             continue
         }
+         ; Reliable model judgments depend on input quality. Free exchange history can skew them.
         modelSignal := ParseModelSignal(aiDecision)
         if !IsObject(modelSignal) {
             Log(asset " Model response requires valid confidence and UP/DOWN probabilities; skipping this checkpoint")
