@@ -3,7 +3,7 @@
 ;======================================================================
 assets := ["BTC"]              ; BTC, ETH, SOL, XRP, DOGE, HYPE, BNB
 orderSize := 300               ; Simulated contracts per trade
-timeDelay := 15                ; Request AI when this many minutes remain; 15 = session start
+timeDelay := 12                ; Request AI when this many minutes remain; 15 = session start
 Obey_model := "YES"            ; YES trades the model direction; NO trades the opposite
 Max_daily_profit := 4000        ; Stop after settled agent PnL reaches this; 0 disables
 Max_daily_Loss := -2000         ; Stop after settled agent PnL reaches this; 0 disables
